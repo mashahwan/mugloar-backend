@@ -1,0 +1,7 @@
+spring:
+  application:
+    name: dragon-trainer
+
+mugloar:
+  api:
+    base-url: https://dragonsofmugloar.com/api/v2

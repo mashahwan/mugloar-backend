@@ -1,0 +1,883 @@
+openapi: 3.1.0
+info:
+  title: Mugloar Dragon Trainer Backend API
+  version: 1.0.0
+  description: >
+    Backend API for controlling and automating the Mugloar Dragon Trainer game.
+    The backend starts games, stores current game state in memory, fetches ads,
+    solves ads, buys shop items, checks reputation, and later runs automated game strategy.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+tags:
+  - name: Game
+    description: Game lifecycle and current state endpoints
+  - name: Messages
+    description: Message/ad retrieval and solving endpoints
+  - name: Shop
+    description: Shop item retrieval and purchase endpoints
+  - name: Reputation
+    description: Reputation inspection endpoint
+
+paths:
+  /api/game/start:
+    post:
+      tags:
+        - Game
+      summary: Start a new Mugloar game
+      description: >
+        Starts a new game through the Mugloar helper API, stores the returned
+        game state in the backend in-memory state store, and returns the current state.
+      responses:
+        '200':
+          description: Game started successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GameState'
+              example:
+                data:
+                  gameId: game123
+                  lives: 3
+                  gold: 0
+                  level: 0
+                  score: 0
+                  highScore: 0
+                  turn: 0
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/state:
+    get:
+      tags:
+        - Game
+      summary: Get current game state
+      description: >
+        Returns the current game state stored by the backend. A game must be started first.
+      responses:
+        '200':
+          description: Current game state returned successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GameState'
+              example:
+                data:
+                  gameId: game123
+                  lives: 3
+                  gold: 100
+                  level: 1
+                  score: 250
+                  highScore: 300
+                  turn: 7
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+  /api/game/messages:
+    get:
+      tags:
+        - Messages
+      summary: Get available messages
+      description: >
+        Fetches available ads/messages from the Mugloar helper API for the current active game.
+        A game must be started first.
+      responses:
+        '200':
+          description: Messages returned successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ad'
+              example:
+                data:
+                  - adId: ad123
+                    message: Help someone recover stolen chickens
+                    reward: 50
+                    expiresIn: 4
+                    encrypted: null
+                    probability: Walk in the park
+                  - adId: ad456
+                    message: Convince a neighbour to return land
+                    reward: 120
+                    expiresIn: 2
+                    encrypted: null
+                    probability: Gamble
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/messages/solve:
+    post:
+      tags:
+        - Messages
+      summary: Solve a message manually
+      description: >
+        Solves a specific ad/message for the current active game using the Mugloar helper API.
+        The backend updates its stored game state using the solve result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolveAdRequest'
+            example:
+              adId: ad123
+      responses:
+        '200':
+          description: Message solved and backend state updated successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - solve
+                      - state
+                    properties:
+                      solve:
+                        $ref: '#/components/schemas/SolveResult'
+                      state:
+                        $ref: '#/components/schemas/GameState'
+              example:
+                data:
+                  solve:
+                    success: true
+                    lives: 3
+                    gold: 178
+                    score: 178
+                    highScore: 178
+                    turn: 9
+                    message: You successfully solved the mission!
+                  state:
+                    gameId: game123
+                    lives: 3
+                    gold: 178
+                    level: 0
+                    score: 178
+                    highScore: 178
+                    turn: 9
+
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: adId is required
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '410':
+          description: Mugloar helper API reported that the game is over.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: GAME_OVER
+                  message: Game Over
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/shop:
+    get:
+      tags:
+        - Shop
+      summary: Get shop items
+      description: >
+        Fetches available shop items from the Mugloar helper API for the current active game.
+        A game must be started first.
+      responses:
+        '200':
+          description: Shop items returned successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ShopItem'
+              example:
+                data:
+                  - id: hpot
+                    name: Healing potion
+                    cost: 50
+                  - id: cs
+                    name: Claw Sharpening
+                    cost: 100
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/shop/buy:
+    post:
+      tags:
+        - Shop
+      summary: Buy a shop item
+      description: >
+        Buys a specific shop item for the current active game using the Mugloar helper API.
+        The backend updates its stored game state using the buy result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyItemRequest'
+            example:
+              itemId: hpot
+      responses:
+        '200':
+          description: Item purchased and backend state updated successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - purchase
+                      - state
+                    properties:
+                      purchase:
+                        $ref: '#/components/schemas/BuyResult'
+                      state:
+                        $ref: '#/components/schemas/GameState'
+              example:
+                data:
+                  purchase:
+                    shoppingSuccess: true
+                    gold: 50
+                    lives: 4
+                    level: 0
+                    turn: 12
+                  state:
+                    gameId: game123
+                    lives: 4
+                    gold: 50
+                    level: 0
+                    score: 250
+                    highScore: 300
+                    turn: 12
+
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: itemId is required
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/reputation:
+    get:
+      tags:
+        - Reputation
+      summary: Get game reputation
+      description: >
+        Fetches reputation values from the Mugloar helper API for the current active game.
+        A game must be started first.
+      responses:
+        '200':
+          description: Reputation returned successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Reputation'
+              example:
+                data:
+                  people: 1
+                  state: -2
+                  underworld: 0
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/step:
+    post:
+      tags:
+        - Game
+      summary: Run one automated game step
+      description: >
+        Runs one automated game step using the current backend game state.
+        The backend may buy an item, fetch messages, select the best available message,
+        solve it, update local state, and return a step summary.
+      responses:
+        '200':
+          description: Automated step completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GameStepResult'
+              example:
+                data:
+                  status: solved
+                  selectedAd:
+                    adId: ad123
+                    message: Help someone recover stolen chickens
+                    reward: 80
+                    expiresIn: 4
+                    encrypted: null
+                    probability: Piece of cake
+                  solveResult:
+                    success: true
+                    lives: 3
+                    gold: 180
+                    score: 330
+                    highScore: 330
+                    turn: 6
+                    message: You successfully solved the mission!
+                  purchasedItem: null
+                  buyResult: null
+                  state:
+                    gameId: game123
+                    lives: 3
+                    gold: 180
+                    level: 1
+                    score: 330
+                    highScore: 330
+                    turn: 6
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '410':
+          description: Mugloar helper API reported that the game is over.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: GAME_OVER
+                  message: Game Over
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+  /api/game/run:
+    post:
+      tags:
+        - Game
+      summary: Run automated game loop
+      description: >
+        Runs the automated game loop until the target score is reached, the game is over,
+        no suitable ad is available, or the maximum number of steps is reached.
+        If request body values are omitted, the backend uses targetScore=1000 and maxSteps=100.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameRunRequest'
+            example:
+              targetScore: 1000
+              maxSteps: 100
+      responses:
+        '200':
+          description: Automated game run completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GameRunResult'
+              example:
+                data:
+                  status: target_reached
+                  steps: 18
+                  finalState:
+                    gameId: game123
+                    lives: 2
+                    gold: 400
+                    level: 1
+                    score: 1050
+                    highScore: 1050
+                    turn: 20
+                  stepResults: [ ]
+
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: maxSteps must not be greater than 500
+
+        '404':
+          description: No active game exists in backend state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NO_ACTIVE_GAME
+                  message: No active game. Start a game first.
+
+        '410':
+          description: Mugloar helper API reported that the game is over.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: GAME_OVER
+                  message: Game Over
+
+        '502':
+          description: Mugloar helper API failed or returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: MUGLOAR_API_ERROR
+                  message: Failed to communicate with Mugloar helper API.
+
+components:
+  schemas:
+    GameState:
+      type: object
+      required:
+        - gameId
+        - lives
+        - gold
+        - level
+        - score
+        - highScore
+        - turn
+      properties:
+        gameId:
+          type: string
+          example: game123
+        lives:
+          type: integer
+          example: 3
+        gold:
+          type: integer
+          example: 100
+        level:
+          type: integer
+          example: 1
+        score:
+          type: integer
+          example: 250
+        highScore:
+          type: integer
+          example: 300
+        turn:
+          type: integer
+          example: 7
+
+    Ad:
+      type: object
+      required:
+        - adId
+        - message
+        - reward
+        - expiresIn
+      properties:
+        adId:
+          type: string
+          example: ad123
+        message:
+          type: string
+          example: Help someone recover stolen chickens
+        reward:
+          type: integer
+          example: 50
+        expiresIn:
+          type: integer
+          example: 4
+        encrypted:
+          nullable: true
+          description: Undocumented helper API field. Can be null or another value.
+          example: null
+        probability:
+          type: string
+          nullable: true
+          description: Optional/undocumented helper API probability label.
+          example: Walk in the park
+
+    SolveResult:
+      type: object
+      required:
+        - success
+        - lives
+        - gold
+        - score
+        - highScore
+        - turn
+        - message
+      properties:
+        success:
+          type: boolean
+          example: true
+        lives:
+          type: integer
+          example: 3
+        gold:
+          type: integer
+          example: 178
+        score:
+          type: integer
+          example: 178
+        highScore:
+          type: integer
+          example: 178
+        turn:
+          type: integer
+          example: 9
+        message:
+          type: string
+          example: You successfully solved the mission!
+
+    ShopItem:
+      type: object
+      required:
+        - id
+        - name
+        - cost
+      properties:
+        id:
+          type: string
+          example: hpot
+        name:
+          type: string
+          example: Healing potion
+        cost:
+          type: integer
+          example: 50
+
+    BuyResult:
+      type: object
+      required:
+        - shoppingSuccess
+        - gold
+        - lives
+        - level
+        - turn
+      properties:
+        shoppingSuccess:
+          type: boolean
+          example: true
+        gold:
+          type: integer
+          example: 128
+        lives:
+          type: integer
+          example: 4
+        level:
+          type: integer
+          example: 0
+        turn:
+          type: integer
+          example: 12
+
+    Reputation:
+      type: object
+      required:
+        - people
+        - state
+        - underworld
+      properties:
+        people:
+          type: integer
+          example: 1
+        state:
+          type: integer
+          example: -2
+        underworld:
+          type: integer
+          example: 0
+
+    BuyItemRequest:
+      type: object
+      required:
+        - itemId
+      properties:
+        itemId:
+          type: string
+          example: hpot
+
+    SolveAdRequest:
+      type: object
+      required:
+        - adId
+      properties:
+        adId:
+          type: string
+          example: ad123
+
+    GameRunRequest:
+      type: object
+      properties:
+        targetScore:
+          type: integer
+          minimum: 1
+          nullable: true
+          default: 1000
+          example: 1000
+        maxSteps:
+          type: integer
+          minimum: 1
+          maximum: 500
+          nullable: true
+          default: 100
+          example: 100
+
+    GameStepResult:
+      type: object
+      required:
+        - status
+        - state
+      properties:
+        status:
+          type: string
+          enum:
+            - solved
+            - no_suitable_ad
+            - game_over
+          example: solved
+        selectedAd:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Ad'
+        solveResult:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SolveResult'
+        purchasedItem:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ShopItem'
+        buyResult:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/BuyResult'
+        state:
+          $ref: '#/components/schemas/GameState'
+
+    GameRunResult:
+      type: object
+      required:
+        - status
+        - steps
+        - finalState
+        - stepResults
+      properties:
+        status:
+          type: string
+          enum:
+            - target_reached
+            - game_over
+            - no_suitable_ad
+            - max_steps_reached
+          example: target_reached
+        steps:
+          type: integer
+          example: 18
+        finalState:
+          $ref: '#/components/schemas/GameState'
+        stepResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameStepResult'
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetails'
+
+    ErrorDetails:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: NO_ACTIVE_GAME
+        message:
+          type: string
+          example: No active game. Start a game first.
